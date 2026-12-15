@@ -11,6 +11,8 @@ import org.junit.Test
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** A fake LocalizeMe API: one manifest version at a time, with real hashes. */
 private class FakeServer : Transport {
@@ -25,6 +27,8 @@ private class FakeServer : Transport {
     var unauthorized = false
     var corruptBundles = false
     var offline = false
+    /** Runs while a manifest request is being answered, to keep a check busy. */
+    var duringManifest: () -> Unit = {}
     var manifestRequests = 0
     var manifestStatuses = ArrayList<Int>()
     var bundleRequests = 0
@@ -46,6 +50,7 @@ private class FakeServer : Transport {
         return when {
             url.contains("/ota/v1/manifest") -> {
                 manifestRequests++
+                duringManifest()
                 if (headers["If-None-Match"] == etag) {
                     manifestStatuses += 304
                     return Transport.Response(304, mapOf("etag" to etag), ByteArray(0))
@@ -287,6 +292,90 @@ class ClientTest {
         assertEquals(2, server.bundleRequests)
         assertEquals("Startseite", client.string("home_title"))
         assertEquals("de", client.language)
+    }
+
+    @Test fun aLanguageThatIsNotDownloadedYetLeavesTheAppItsOwnStrings() {
+        val client = makeClient(languages = listOf("en"))
+        start(client)
+        server.offline = true
+
+        // The app shows its own German, which the English on disk must not cover.
+        client.setLanguage("de")
+        client.drainQueue()
+        assertNull(client.string("home_title"))
+        assertNull(client.language)
+
+        server.offline = false
+        assertEquals(CheckOutcome.Applied(1), client.runCheck(force = true).getOrThrow())
+        assertEquals("Startseite", client.string("home_title"))
+        assertEquals("de", client.language)
+    }
+
+    @Test fun aRestartInALanguageThatIsNotDownloadedYetDoesToo() {
+        start(makeClient(languages = listOf("en")))
+        server.offline = true
+
+        // English is the device's second choice, but the release has its first.
+        val second = makeClient(languages = listOf("de-DE", "en"))
+        assertEquals(ErrorKind.NETWORK, (start(second).exceptionOrNull() as LocalizeMeException).kind)
+        assertNull(second.string("home_title"))
+        assertNull(second.language)
+    }
+
+    @Test fun nothingIsMissingWhileTheLanguageIsNotDownloadedYet() {
+        val client = makeClient(languages = listOf("en"))
+        start(client)
+        server.offline = true
+        client.setLanguage("de")
+        client.drainQueue()
+
+        // The release has this key; only the German file is not here yet.
+        client.noteMissing("home_title")
+        server.offline = false
+        client.runCheck(force = true)
+        assertEquals(emptyList<String>(), missingKeys())
+    }
+
+    @Test fun aLanguageTheReleaseDoesNotHaveShowsTheNextOneItHas() {
+        val client = makeClient(languages = listOf("fr-FR", "en"))
+        start(client)
+        assertEquals("en", client.language)
+        server.offline = true
+
+        client.setLanguage("fr")
+        client.drainQueue()
+        assertEquals("Home", client.string("home_title"))
+
+        val second = makeClient(languages = listOf("fr-FR", "en"))
+        second.start()
+        assertEquals("Home", second.string("home_title"))
+    }
+
+    @Test fun aSnapshotWithoutCodesStillShowsWhatIsOnDisk() {
+        start(makeClient(languages = listOf("en")))
+        val file = File(root, "current.json")
+        file.writeText(JSONObject(file.readText()).apply { remove("codes") }.toString())
+
+        val second = makeClient(languages = listOf("de-DE", "en"))
+        second.start()
+        assertEquals("Home", second.string("home_title"))
+    }
+
+    @Test fun changingLanguageDoesNotWaitForARunningCheck() {
+        val client = makeClient(languages = listOf("de"), scope = LanguageScope.ALL)
+        start(client)
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        server.duringManifest = { asked.countDown(); answer.await(10, TimeUnit.SECONDS) }
+        client.check(force = true)
+        assertTrue(asked.await(10, TimeUnit.SECONDS))
+
+        client.setLanguage("en")
+        val shown = client.string("home_title")
+        answer.countDown()
+        client.drainQueue()
+        assertEquals("Home", shown)
+        assertEquals("en", client.language)
     }
 
     @Test fun theManifestIsKeptForA304() {

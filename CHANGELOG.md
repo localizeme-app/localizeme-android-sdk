@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.1
+
+- A language that is in the release but not downloaded yet shows the app's own
+  strings until it is. The SDK used to answer in another language it had on
+  disk, most often English, which covered the app's own translation after a
+  language switch: until the next redraw online, and for as long as the device
+  was offline. A language the release does not have still shows the next one
+  in the device's list.
+- `LocalizeMe.setLanguage` has swapped the strings when it returns, also while
+  a check is waiting for the network, so you can `recreate()` right after it.
+  It reads the language's strings from disk on the calling thread, as `start`
+  does.
+- `LocalizeMe.string(key, null)` no longer reports the key as missing while no
+  over-the-air language is in use.
+
 ## 1.2.0
 
 - Key reports now include the app's strings the live release does not have, so

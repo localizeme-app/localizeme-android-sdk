@@ -27,12 +27,12 @@ and the dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.github.localizeme-app:localizeme-android-sdk:1.2.0")
+    implementation("com.github.localizeme-app:localizeme-android-sdk:1.2.1")
 }
 ```
 
 To build from source instead, run `./gradlew :localizeme:publishToMavenLocal`
-in this repository and depend on `app.localizeme:sdk:1.2.0` from
+in this repository and depend on `app.localizeme:sdk:1.2.1` from
 `mavenLocal()`.
 
 ## Use
@@ -259,6 +259,12 @@ The language is chosen the way the OS chooses resources: the app's locales
 (the wrapped Activity's, so per-app language settings count), then the
 system's, matched against every code a language answers to in the dashboard
 (`nb-NO` finds Norwegian published as `no`), most specific first.
+
+`LocalizeMe.setLanguage` goes before both, for an app with its own language
+picker. It has taken effect when it returns, so `recreate()` right after it.
+While the picked language is still being downloaded, or the device is offline,
+the app shows its own strings, never another language's. If the release does
+not have the language at all, the lists above decide.
 
 With full consent the SDK also sends an install id it made up (a random UUID in
 SharedPreferences), the app, SDK and OS versions, and any errors it hit or keys

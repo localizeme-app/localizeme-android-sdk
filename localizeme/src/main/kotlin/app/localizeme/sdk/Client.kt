@@ -96,8 +96,10 @@ internal class Client(
     val language: String? get() = live.get().language
     val hasStagedUpdate: Boolean get() = staged != null
 
+    /** A key with no text anywhere. Without a live language every key looks missing. */
     fun noteMissing(key: String) {
-        if (config.reportMissingKeys) reporter.recordMissingKey(key, language)
+        if (!config.reportMissingKeys) return
+        reporter.recordMissingKey(key, language ?: return)
     }
 
     /**
@@ -140,17 +142,32 @@ internal class Client(
         }
     }
 
+    /**
+     * Shows [code] from now on. The strings are swapped on the calling thread,
+     * so an app that redraws next never sees the previous language, however
+     * long a check on the SDK thread is waiting for the network.
+     */
     fun setLanguage(code: String?) {
-        enqueue {
-            languageOverride = code
-            synchronized(this) { loadLiveStrings() }
-            // The new language may not be on disk yet.
-            runCheck(force = true)
+        try {
+            synchronized(this) {
+                languageOverride = code
+                loadLiveStrings()
+            }
+        } catch (e: Exception) {
+            record(e, "language")
         }
+        // The new language may not be on disk yet.
+        enqueue { runCheck(force = true) }
     }
 
+    /**
+     * The language to show, out of every one the release has and not only
+     * those on disk. One that is still to be downloaded leaves the app its own
+     * strings; another language's would cover the app's translation.
+     */
     private fun resolvedLanguage(snapshot: Snapshot): String? {
-        val available = snapshot.bundles.keys.associateWith { code -> snapshot.codes[code] ?: listOf(code) }
+        // A snapshot saved without codes only knows what is on disk.
+        val available = snapshot.codes.ifEmpty { snapshot.bundles.keys.associateWith { code -> listOf(code) } }
         return LanguageResolver.resolve(preferredLanguages(), available, languageOverride, matcher)
     }
 
