@@ -101,6 +101,22 @@ internal class Client(
     }
 
     /**
+     * A lookup that showed the app's own text for [key], which [value] reads,
+     * because the live strings had no value for it. The dashboard lists these
+     * with why the release left each one out, and can add the ones the
+     * project lacks with this text. Nothing is noted while no OTA language is
+     * live, for a key the live strings have, or for a library's string
+     * ([LibraryStrings]).
+     */
+    fun noteFallback(key: String, value: () -> String) {
+        if (!config.reportMissingKeys || key.isEmpty() || key.length > 255) return
+        val current = live.get()
+        val language = current.language ?: return
+        if (key in current.strings || LibraryStrings.contains(key)) return
+        reporter.recordFallbackKey(key, language, value)
+    }
+
+    /**
      * Changes what the SDK may do from the next request on. Going below
      * [Consent.FULL] drops buffered reports at once and deletes the install
      * id; leaving [Consent.OFF] checks straight away, since checks were
@@ -324,9 +340,9 @@ internal class Client(
 
     private fun sendReports() {
         if (consent != Consent.FULL || reporter.isEmpty) return
-        val (errors, missing) = reporter.drain()
-        if (!api.report(errors, missing)) {
-            reporter.restore(errors, missing)
+        val report = reporter.drain()
+        if (!api.report(report)) {
+            reporter.restore(report)
         }
     }
 

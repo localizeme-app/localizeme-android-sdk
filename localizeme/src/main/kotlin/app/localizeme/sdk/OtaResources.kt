@@ -48,6 +48,8 @@ import java.util.concurrent.ConcurrentHashMap
 internal class OtaResources(
     internal val base: Resources,
     private val appPackage: String,
+    /** Told about an app string the live strings lack, with a reader for the shipped text. */
+    private val noteFallback: (String, () -> String) -> Unit = { _, _ -> },
     private val lookup: (String) -> String?,
 ) : Resources(base.assets, base.displayMetrics, base.configuration) {
 
@@ -246,6 +248,30 @@ internal class OtaResources(
         return text
     }
 
+    /**
+     * [otaText], noting a miss on one of the app's strings: the app is about
+     * to show its own text for it.
+     */
+    internal fun otaTextOrNote(id: Int): CharSequence? {
+        otaText(id)?.let { return it }
+        val name = nameFor(id) ?: return null
+        noteFallback(name) { shippedText(id) }
+        return null
+    }
+
+    /** The shipped string, unformatted, or empty when there is none. */
+    private fun shippedText(id: Int): String = try {
+        base.getString(id)
+    } catch (e: NotFoundException) {
+        ""
+    }
+
+    /** A `<plurals>` the live strings have no forms of; its text is not one string, so none is sent. */
+    private fun noteQuantityFallback(id: Int) {
+        val name = nameFor(id) ?: return
+        if (lookup("${name}_other") == null) noteFallback(name) { "" }
+    }
+
     private fun styled(value: String): CharSequence = if (Formats.hasMarkup(value)) {
         SpannedString(Html.fromHtml(Formats.toHtml(value), Html.FROM_HTML_MODE_COMPACT))
     } else {
@@ -255,10 +281,10 @@ internal class OtaResources(
     /** The locale strings are formatted and plurals selected in, as the framework does. */
     private fun locale(): Locale = base.configuration.locales[0] ?: Locale.getDefault()
 
-    override fun getString(id: Int): String = otaText(id)?.toString() ?: base.getString(id)
+    override fun getString(id: Int): String = otaTextOrNote(id)?.toString() ?: base.getString(id)
 
     override fun getString(id: Int, vararg formatArgs: Any?): String {
-        val value = otaText(id)?.toString() ?: return base.getString(id, *formatArgs)
+        val value = otaTextOrNote(id)?.toString() ?: return base.getString(id, *formatArgs)
         if (!compatible(id, value)) return base.getString(id, *formatArgs)
         return try {
             String.format(locale(), value, *formatArgs)
@@ -281,9 +307,9 @@ internal class OtaResources(
         return verdict
     }
 
-    override fun getText(id: Int): CharSequence = otaText(id) ?: base.getText(id)
+    override fun getText(id: Int): CharSequence = otaTextOrNote(id) ?: base.getText(id)
 
-    override fun getText(id: Int, def: CharSequence?): CharSequence? = otaText(id) ?: base.getText(id, def)
+    override fun getText(id: Int, def: CharSequence?): CharSequence? = otaTextOrNote(id) ?: base.getText(id, def)
 
     // MARK: plurals
 
@@ -339,14 +365,14 @@ internal class OtaResources(
     }
 
     override fun getQuantityText(id: Int, quantity: Int): CharSequence =
-        otaQuantityText(id, quantity) ?: base.getQuantityText(id, quantity)
+        otaQuantityText(id, quantity) ?: base.getQuantityText(id, quantity).also { noteQuantityFallback(id) }
 
     override fun getQuantityString(id: Int, quantity: Int): String =
-        otaQuantityText(id, quantity)?.toString() ?: base.getQuantityString(id, quantity)
+        otaQuantityText(id, quantity)?.toString() ?: base.getQuantityString(id, quantity).also { noteQuantityFallback(id) }
 
     override fun getQuantityString(id: Int, quantity: Int, vararg formatArgs: Any?): String {
         val value = otaQuantityText(id, quantity)?.toString()
-            ?: return base.getQuantityString(id, quantity, *formatArgs)
+            ?: return base.getQuantityString(id, quantity, *formatArgs).also { noteQuantityFallback(id) }
         return try {
             String.format(locale(), value, *formatArgs)
         } catch (e: IllegalFormatException) {
@@ -368,7 +394,11 @@ internal class OtaResources(
  * `createDisplayContext`), so those come back wrapped too. The application
  * context does not: apps cast it to their `Application`.
  */
-internal class LocalizeMeContextWrapper(base: Context, private val lookup: (String) -> String?) : ContextWrapper(base) {
+internal class LocalizeMeContextWrapper(
+    base: Context,
+    private val noteFallback: (String, () -> String) -> Unit,
+    private val lookup: (String) -> String?,
+) : ContextWrapper(base) {
     private var ota: OtaResources? = null
     private var inflater: LayoutInflater? = null
 
@@ -378,14 +408,14 @@ internal class LocalizeMeContextWrapper(base: Context, private val lookup: (Stri
 
     override fun getResources(): Resources {
         val b = super.getResources()
-        return ota?.takeIf { it.base === b } ?: OtaResources(b, packageName, lookup).also { ota = it }
+        return ota?.takeIf { it.base === b } ?: OtaResources(b, packageName, noteFallback, lookup).also { ota = it }
     }
 
     override fun createConfigurationContext(overrideConfiguration: Configuration): Context =
-        LocalizeMeContextWrapper(super.createConfigurationContext(overrideConfiguration), lookup)
+        LocalizeMeContextWrapper(super.createConfigurationContext(overrideConfiguration), noteFallback, lookup)
 
     override fun createDisplayContext(display: Display): Context =
-        LocalizeMeContextWrapper(super.createDisplayContext(display), lookup)
+        LocalizeMeContextWrapper(super.createDisplayContext(display), noteFallback, lookup)
 
     override fun getSystemService(name: String): Any? {
         if (name == LAYOUT_INFLATER_SERVICE) {

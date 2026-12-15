@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+- Key reports now include the app's strings the live release does not have, so
+  the app showed its own text: through `getString`, `getText`, plurals,
+  inflated layouts, `stringResource` and `LocalizeMe.string(key, fallback)`.
+  The Mobile SDK tab lists them with why the release left each one out, and can
+  add the ones the project lacks.
+- **New data sent by default.** These reports carry the key and the app's own
+  text for it, unformatted, once per start and only at `Consent.FULL`. They
+  follow `reportMissingKeys`, which is on by default: set it to `false` to send
+  none. If you pass `LocalizeMe.string` a fallback with user data already in
+  it, pass the template instead. See "Key reports" in the README.
+
 ## 1.1.0
 
 - Plurals over the air. `getQuantityString` and `getQuantityText` (and so

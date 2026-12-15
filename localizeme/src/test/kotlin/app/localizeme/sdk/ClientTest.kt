@@ -97,10 +97,12 @@ class ClientTest {
         scope: LanguageScope = LanguageScope.DEVICE,
         store: Store = Store(root),
         consent: Consent = Consent.FULL,
+        reportMissingKeys: Boolean = true,
     ): Client {
         val config = LocalizeMeConfig(
             sdkKey = "lzs_test_key_1234", baseUrl = "https://api.test",
             applyImmediately = applyImmediately, languageScope = scope, consent = consent,
+            reportMissingKeys = reportMissingKeys,
         )
         val api = Api(
             config, server,
@@ -406,6 +408,47 @@ class ClientTest {
         client.noteMissing("settings_title")
         client.runCheck(force = true)
         assertEquals(listOf("settings_title"), missingKeys())
+    }
+
+    private fun fallbackKeys(): List<Map<String, String>> = server.reports.flatMap { report ->
+        val keys = report.optJSONArray("fallback_keys") ?: JSONArray()
+        (0 until keys.length()).map { i ->
+            val entry = keys.getJSONObject(i)
+            entry.keys().asSequence().associateWith { entry.getString(it) }
+        }
+    }
+
+    @Test fun keysTheReleaseLacksAreReportedWithTheAppsTextOncePerStart() {
+        val client = makeClient()
+        // No live language yet: every key would look left out.
+        client.noteFallback("redelivery_error") { "Zustellung fehlgeschlagen: %1${'$'}s" }
+        start(client)
+        client.noteFallback("redelivery_error") { "Zustellung fehlgeschlagen: %1${'$'}s" }
+        // The release has this one.
+        client.noteFallback("home_title") { "Start" }
+        // A library's string, merged into the app's resources.
+        client.noteFallback("abc_action_bar_up_description") { "Nach oben" }
+        client.runCheck(force = true)
+        assertEquals(
+            listOf(mapOf("key" to "redelivery_error", "language" to "de", "value" to "Zustellung fehlgeschlagen: %1${'$'}s")),
+            fallbackKeys(),
+        )
+        // Once per start.
+        client.noteFallback("redelivery_error") { "Zustellung fehlgeschlagen: %1${'$'}s" }
+        client.runCheck(force = true)
+        assertEquals(1, fallbackKeys().size)
+    }
+
+    @Test fun fallbackKeysAreNotReportedUnlessAskedFor() {
+        val off = makeClient(reportMissingKeys = false)
+        start(off)
+        off.noteFallback("redelivery_error") { "Fehler" }
+        off.runCheck(force = true)
+        val stringsOnly = makeClient(consent = Consent.STRINGS_ONLY)
+        start(stringsOnly)
+        stringsOnly.noteFallback("redelivery_error") { "Fehler" }
+        stringsOnly.runCheck(force = true)
+        assertTrue(fallbackKeys().isEmpty())
     }
 
     @Test fun theThrottleSkipsBackToBackChecks() {

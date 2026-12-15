@@ -115,7 +115,7 @@ internal class OtaLayoutInflater(original: LayoutInflater, context: Context) : L
             val resources = view.context.resources as? OtaResources ?: return view
             fun ota(namespace: String, attribute: String): CharSequence? {
                 val id = attrs.getAttributeResourceValue(namespace, attribute, 0)
-                return if (id == 0) null else resources.otaText(id)
+                return if (id == 0) null else resources.otaTextOrNote(id)
             }
             if (view is TextView) {
                 ota(ANDROID_NS, "text")?.let { view.text = it }

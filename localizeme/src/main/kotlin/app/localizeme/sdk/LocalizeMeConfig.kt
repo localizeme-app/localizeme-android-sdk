@@ -57,7 +57,14 @@ data class LocalizeMeConfig(
     val checkOnForeground: Boolean = true,
     /** The shortest gap between two automatic checks, in milliseconds. */
     val minimumCheckIntervalMs: Long = 60_000,
-    /** Tell the dashboard about keys the app asked for that nobody had. */
+    /**
+     * Tell the dashboard about keys the app asked for that nobody had, and
+     * about the app's strings the live release did not have, so the app
+     * showed its own text. Those are sent with that text, unformatted, so the
+     * dashboard can add them to the project; AndroidX, Material and Play
+     * services strings, which share the app's resources, are left out.
+     * Nothing is sent while no OTA language is live, nor below full consent.
+     */
     val reportMissingKeys: Boolean = true,
     /**
      * What the SDK may do until [LocalizeMe.setConsent] says otherwise. Not

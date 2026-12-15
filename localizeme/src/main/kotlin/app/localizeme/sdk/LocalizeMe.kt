@@ -101,7 +101,9 @@ object LocalizeMe {
 
     /** Wrap an Activity's base context in `attachBaseContext`. Safe to call before [start]. */
     @JvmStatic
-    fun wrap(base: Context): Context = LocalizeMeContextWrapper(base) { key -> client?.string(key) }
+    fun wrap(base: Context): Context = LocalizeMeContextWrapper(base, { key, value -> client?.noteFallback(key, value) }) { key ->
+        client?.string(key)
+    }
 
     /** Check for new strings now, ignoring the minimum interval. */
     @JvmStatic
@@ -164,12 +166,15 @@ object LocalizeMe {
 
     /**
      * The OTA value for a key, or [fallback]. A miss on both sides is reported
-     * to the dashboard as a missing key.
+     * to the dashboard as a missing key; a miss with a [fallback] as a key the
+     * app showed its own text for.
      */
     @JvmStatic
     fun string(key: String, fallback: String?): String? {
         val hit = client?.string(key)
-        if (hit == null && fallback == null) client?.noteMissing(key)
+        if (hit == null) {
+            if (fallback == null) client?.noteMissing(key) else client?.noteFallback(key) { fallback }
+        }
         return hit ?: fallback
     }
 

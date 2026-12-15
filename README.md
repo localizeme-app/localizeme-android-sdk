@@ -27,12 +27,12 @@ and the dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.github.localizeme-app:localizeme-android-sdk:1.1.0")
+    implementation("com.github.localizeme-app:localizeme-android-sdk:1.2.0")
 }
 ```
 
 To build from source instead, run `./gradlew :localizeme:publishToMavenLocal`
-in this repository and depend on `app.localizeme:sdk:1.1.0` from
+in this repository and depend on `app.localizeme:sdk:1.2.0` from
 `mavenLocal()`.
 
 ## Use
@@ -139,7 +139,7 @@ LocalizeMe.start(this, LocalizeMeConfig(
     languageScope = LanguageScope.ALL,// download every language, not just the device's
     checkOnForeground = false,        // only check on process start
     minimumCheckIntervalMs = 300_000, // between automatic checks
-    reportMissingKeys = false,        // don't tell the dashboard about unknown keys
+    reportMissingKeys = false,        // don't tell the dashboard about keys the release lacks
     debugLogging = BuildConfig.DEBUG,
 ))
 ```
@@ -151,7 +151,7 @@ OneTrust or Didomi) tell the SDK what it may do:
 
 | Level | Network | Kept on the device | Sent |
 |---|---|---|---|
-| `Consent.FULL` (default) | yes | strings, a random install id | SDK key; SDK, app and OS version; language; install id; errors and missing keys |
+| `Consent.FULL` (default) | yes | strings, a random install id | SDK key; SDK, app and OS version; language; install id; errors and key reports |
 | `Consent.STRINGS_ONLY` | yes | strings | SDK key and SDK version only |
 | `Consent.OFF` | none | strings already downloaded | nothing |
 
@@ -220,6 +220,28 @@ app's version with every check, as `versionName` plus `versionCode`, and gets
 the newest release whose minimum it meets; the minimum is compared with
 `versionName`. An older app keeps the last release that covers it, or its own
 shipped strings when none does. Nothing to configure in the app.
+
+### Key reports
+
+With `reportMissingKeys` on (the default), and only at `Consent.FULL` while an
+OTA language is live, the SDK tells the dashboard about:
+
+- Keys nobody has: a `LocalizeMe.string(key, null)` that neither the release
+  nor the app could answer.
+- The app's strings the release does not have, so the app showed its own
+  text: through `getString`, `getText`, inflated layouts, `stringResource`
+  and `LocalizeMe.string(key, fallback)`. Each is sent once per start with
+  that text as the app holds it, unformatted (`%1$s` and all); a `<plurals>`
+  is sent by name, without text. AndroidX, Material and Play services strings
+  share the app's resources and are left out.
+
+A fallback you pass to `LocalizeMe.string(key, fallback)` is sent as it is. Pass
+the template (`"Hi %1$s"`) and format the result, not a text with a name or
+anything else about the user already in it.
+
+The Mobile SDK tab lists them with why the release left each one out (not in
+the project, not on Android, no text in that language, needs review, waiting
+for the next release) and can add the ones the project lacks with that text.
 
 ## How it works
 

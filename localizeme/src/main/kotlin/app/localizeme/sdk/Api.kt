@@ -106,10 +106,11 @@ internal class Api(
         return response.body
     }
 
-    fun report(errors: List<Map<String, String>>, missingKeys: List<Map<String, String>>): Boolean {
+    fun report(report: Reporter.Report): Boolean {
         val body = JSONObject()
-        body.put("errors", JSONArray(errors.map { JSONObject(it) }))
-        body.put("missing_keys", JSONArray(missingKeys.map { JSONObject(it) }))
+        body.put("errors", JSONArray(report.errors.map { JSONObject(it) }))
+        body.put("missing_keys", JSONArray(report.missingKeys.map { JSONObject(it) }))
+        body.put("fallback_keys", JSONArray(report.fallbackKeys.map { JSONObject(it) }))
         val headers = baseHeaders()
         headers["Content-Type"] = "application/json"
         return try {

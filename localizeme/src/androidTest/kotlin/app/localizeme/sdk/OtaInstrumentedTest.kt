@@ -76,14 +76,15 @@ class OtaInstrumentedTest {
         "lz_test_hits_one" to "%d hit",
     )
     private lateinit var root: File
+    private lateinit var client: Client
 
     @Before
     fun installFakeClient() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         root = File(app.cacheDir, "localizeme-test-${System.nanoTime()}")
-        val config = LocalizeMeConfig(sdkKey = "lzs_instrumented", baseUrl = "https://test", applyImmediately = true, reportMissingKeys = false)
+        val config = LocalizeMeConfig(sdkKey = "lzs_instrumented", baseUrl = "https://test", applyImmediately = true)
         val api = Api(config, MemoryServer(ota), installIdSupplier = { "install" }, appVersion = { "1.0 (1)" }, osVersion = "Android test")
-        val client = Client(config, Store(root), api, preferredLanguages = { listOf("en") })
+        client = Client(config, Store(root), api, preferredLanguages = { listOf("en") })
         LocalizeMe.install(client)
         client.drainQueue()
         assertEquals("OTA title", client.string("lz_test_title"))
@@ -164,6 +165,24 @@ class OtaInstrumentedTest {
         assertNotNull(view.text)
         val viewSpans = (view.text as Spanned).getSpans(0, view.text.length, StyleSpan::class.java)
         assertFalse(viewSpans.isEmpty())
+    }
+
+    @Test
+    fun onlyTheAppsOwnStringsTheReleaseLacksAreReported() = withActivity { activity ->
+        // AppCompat's strings, merged into the app's resources, are read on the
+        // way: by the activity's own start, and here by name.
+        val library = activity.resources.getIdentifier("abc_action_bar_up_description", "string", activity.packageName)
+        assertTrue("AppCompat's strings are in the app's package", library != 0)
+        activity.getString(library)
+        assertEquals("Only shipped", activity.getString(R.string.lz_test_untranslated))
+        activity.getString(R.string.lz_test_untranslated)
+        assertEquals("4 hits", activity.resources.getQuantityString(R.plurals.lz_test_hits, 4, 4))
+        val reported = client.reporter.drain().fallbackKeys
+        assertEquals(
+            listOf("lz_test_hits" to "", "lz_test_untranslated" to "Only shipped"),
+            reported.map { it["key"] to it["value"] }.sortedBy { it.first },
+        )
+        assertEquals(setOf("en"), reported.map { it["language"] }.toSet())
     }
 
     @Test

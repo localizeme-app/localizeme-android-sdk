@@ -253,7 +253,7 @@ class ReporterTest {
         reporter.recordError(LocalizeMeException(ErrorKind.NETWORK, "one"))
         reporter.recordError(LocalizeMeException(ErrorKind.NETWORK, "two"))
         reporter.recordError(LocalizeMeException(ErrorKind.STORAGE, "three"))
-        val (errors, _) = reporter.drain()
+        val errors = reporter.drain().errors
         assertEquals(listOf("network", "storage"), errors.map { it["type"] })
         assertTrue(reporter.isEmpty)
     }
@@ -264,7 +264,7 @@ class ReporterTest {
         reporter.recordMissingKey("a", "de")
         reporter.recordMissingKey("a", "en")
         repeat(500) { reporter.recordMissingKey("k$it", null) }
-        val (_, missing) = reporter.drain()
+        val missing = reporter.drain().missingKeys
         assertEquals(Reporter.MAX_MISSING_KEYS, missing.size)
         assertEquals(2, missing.count { it["key"] == "a" })
     }
@@ -272,10 +272,45 @@ class ReporterTest {
     @Test fun restorePutsFailedReportsBack() {
         val reporter = Reporter()
         reporter.recordError(LocalizeMeException(ErrorKind.NETWORK, "x"))
-        val (errors, missing) = reporter.drain()
+        reporter.recordFallbackKey("a", "de") { "A" }
+        val report = reporter.drain()
         assertTrue(reporter.isEmpty)
-        reporter.restore(errors, missing)
+        reporter.restore(report)
+        assertEquals(listOf(mapOf("key" to "a", "language" to "de", "value" to "A")), reporter.drain().fallbackKeys)
+    }
+
+    @Test fun fallbackKeysAreKeptOncePerStartWithTheirTextCapped() {
+        val reporter = Reporter()
+        var reads = 0
+        reporter.recordFallbackKey("a", "de") { reads++; "Erste " }
+        reporter.recordFallbackKey("a", "de") { reads++; "Zweite" }
+        reporter.recordFallbackKey("a", "en") { "x".repeat(5000) }
+        repeat(600) { reporter.recordFallbackKey("k$it", "de") { "v" } }
+        val fallback = reporter.drain().fallbackKeys
+        assertEquals(Reporter.MAX_FALLBACK_KEYS, fallback.size)
+        // The text is read once, and kept as the app showed it.
+        assertEquals(1, reads)
+        assertEquals("Erste ", fallback.first { it["key"] == "a" && it["language"] == "de" }["value"])
+        assertEquals(Reporter.MAX_FALLBACK_VALUE_LENGTH, fallback.first { it["language"] == "en" }["value"]!!.length)
+
+        // Once per start: sent is sent.
+        reporter.recordFallbackKey("a", "de") { "Erste" }
+        assertTrue(reporter.isEmpty)
+        reporter.setEnabled(false)
+        reporter.recordFallbackKey("b", "de") { "B" }
+        assertTrue(reporter.isEmpty)
+        reporter.setEnabled(true)
+        reporter.recordFallbackKey("a", "de") { "A" }
         assertFalse(reporter.isEmpty)
+    }
+
+    @Test fun libraryStringsAreNotTheApps() {
+        for (name in listOf("abc_action_bar_up_description", "mtrl_picker_save", "m3c_bottom_sheet_pane_title", "navigation_menu", "close_drawer")) {
+            assertTrue(name, LibraryStrings.contains(name))
+        }
+        for (name in listOf("redelivery_error_title", "home_title", "close_account", "menu", "settings")) {
+            assertFalse(name, LibraryStrings.contains(name))
+        }
     }
 }
 
