@@ -56,22 +56,24 @@ internal class OtaResources(
     private val names = ConcurrentHashMap<Int, String>()
     /** id → (OTA value it was built from, the CharSequence to hand out) */
     private val texts = ConcurrentHashMap<Int, Pair<String, CharSequence>>()
-    /** id → (OTA value, whether its placeholders match the shipped string's) */
-    private val formatVerdicts = ConcurrentHashMap<Int, Pair<String, Boolean>>()
+    /** (id, whether the SDK formats it) → (OTA value, whether its placeholders match the shipped string's) */
+    private val formatVerdicts = ConcurrentHashMap<Pair<Int, Boolean>, Pair<String, Boolean>>()
     /** (id, plural category) → (OTA value it was built from, the CharSequence to hand out) */
     private val quantityTexts = ConcurrentHashMap<Pair<Int, String>, Pair<String, CharSequence>>()
-    /**
-     * (id, plural category, locale) → (OTA value, whether its placeholders match
-     * the shipped item's). The locale is part of the key because the shipped
-     * item it was checked against depends on it.
-     */
-    private val quantityVerdicts = ConcurrentHashMap<Triple<Int, String, Locale>, Pair<String, Boolean>>()
+    /** → (OTA value, whether its placeholders match the shipped item's) */
+    private val quantityVerdicts = ConcurrentHashMap<QuantityKey, Pair<String, Boolean>>()
     /** Set on a thread while it is inside [synced]. Before `init`: [LocalizeMe.syncResources] can reach this object as soon as it is registered. */
     private val syncing = ThreadLocal<Boolean>()
 
     init {
         LocalizeMe.register(this)
     }
+
+    /**
+     * What a plural form's verdict depends on. The locale is part of it because
+     * the shipped item the form was checked against depends on it.
+     */
+    private data class QuantityKey(val id: Int, val category: String, val locale: Locale, val formatted: Boolean)
 
     // MARK: configuration
 
@@ -249,10 +251,19 @@ internal class OtaResources(
     }
 
     /**
+     * The OTA value for a lookup without arguments, or null when the app should
+     * use its own: there is none, which is noted, or its placeholders differ
+     * from the shipped string's. Checked although nothing is formatted here:
+     * apps often format the result of `getString(id)` themselves.
+     */
+    internal fun otaTextOrNote(id: Int): CharSequence? =
+        uncheckedTextOrNote(id)?.takeIf { compatible(id, it.toString(), formatted = false) }
+
+    /**
      * [otaText], noting a miss on one of the app's strings: the app is about
      * to show its own text for it.
      */
-    internal fun otaTextOrNote(id: Int): CharSequence? {
+    private fun uncheckedTextOrNote(id: Int): CharSequence? {
         otaText(id)?.let { return it }
         val name = nameFor(id) ?: return null
         noteFallback(name) { shippedText(id) }
@@ -284,8 +295,8 @@ internal class OtaResources(
     override fun getString(id: Int): String = otaTextOrNote(id)?.toString() ?: base.getString(id)
 
     override fun getString(id: Int, vararg formatArgs: Any?): String {
-        val value = otaTextOrNote(id)?.toString() ?: return base.getString(id, *formatArgs)
-        if (!compatible(id, value)) return base.getString(id, *formatArgs)
+        val value = uncheckedTextOrNote(id)?.toString() ?: return base.getString(id, *formatArgs)
+        if (!compatible(id, value, formatted = true)) return base.getString(id, *formatArgs)
         return try {
             String.format(locale(), value, *formatArgs)
         } catch (e: IllegalFormatException) {
@@ -293,17 +304,22 @@ internal class OtaResources(
         }
     }
 
-    /** Whether the OTA value takes the arguments the shipped string does; a mismatch keeps the shipped one. */
-    private fun compatible(id: Int, value: String): Boolean {
-        formatVerdicts[id]?.let { (source, verdict) -> if (source == value) return verdict }
+    /**
+     * Whether the OTA value takes the arguments the shipped string does; a
+     * mismatch keeps the shipped one. [formatted] is whether the SDK formats it
+     * now or hands it to the app as it is, see [Formats.compatibleUnformatted].
+     */
+    private fun compatible(id: Int, value: String, formatted: Boolean): Boolean {
+        val key = id to formatted
+        formatVerdicts[key]?.let { (source, verdict) -> if (source == value) return verdict }
         val shipped = try {
             base.getString(id)
         } catch (e: NotFoundException) {
             return true
         }
-        val verdict = Formats.compatible(shipped, value)
+        val verdict = if (formatted) Formats.compatible(shipped, value) else Formats.compatibleUnformatted(shipped, value)
         if (!verdict) Log.d("LocalizeMe", "${nameFor(id)}: placeholders differ from the shipped string, using the shipped one")
-        formatVerdicts[id] = value to verdict
+        formatVerdicts[key] = value to verdict
         return verdict
     }
 
@@ -326,8 +342,9 @@ internal class OtaResources(
      * shipped item rather than borrowing the OTA `other` the way the framework
      * does for a `<plurals>` without that item: a shipped item for the right
      * quantity is safer than an OTA one for another. Styled like [otaText].
+     * [formatted] is whether the SDK is about to format it.
      */
-    internal fun otaQuantityText(id: Int, quantity: Int): CharSequence? {
+    internal fun otaQuantityText(id: Int, quantity: Int, formatted: Boolean = false): CharSequence? {
         val name = nameFor(id) ?: return null
         val locale = locale()
         val category = try {
@@ -340,7 +357,7 @@ internal class OtaResources(
         val key = id to category
         val text = quantityTexts[key]?.takeIf { it.first == value }?.second
             ?: styled(value).also { quantityTexts[key] = value to it }
-        return text.takeIf { quantityCompatible(id, quantity, category, locale, value, it.toString()) }
+        return text.takeIf { quantityCompatible(QuantityKey(id, category, locale, formatted), quantity, value, it.toString()) }
     }
 
     /**
@@ -349,17 +366,16 @@ internal class OtaResources(
      * Checked for every quantity lookup, formatted or not: apps often format
      * the result of `getQuantityString(id, n)` themselves.
      */
-    private fun quantityCompatible(id: Int, quantity: Int, category: String, locale: Locale, value: String, text: String): Boolean {
-        val key = Triple(id, category, locale)
+    private fun quantityCompatible(key: QuantityKey, quantity: Int, value: String, text: String): Boolean {
         quantityVerdicts[key]?.let { (source, verdict) -> if (source == value) return verdict }
         val shipped = try {
-            base.getQuantityString(id, quantity)
+            base.getQuantityString(key.id, quantity)
         } catch (e: NotFoundException) {
             // Not a <plurals> the app ships: leave the call to the framework.
             return false
         }
-        val verdict = Formats.compatible(shipped, text)
-        if (!verdict) Log.d("LocalizeMe", "${nameFor(id)}_$category: placeholders differ from the shipped item, using the shipped one")
+        val verdict = if (key.formatted) Formats.compatible(shipped, text) else Formats.compatibleUnformatted(shipped, text)
+        if (!verdict) Log.d("LocalizeMe", "${nameFor(key.id)}_${key.category}: placeholders differ from the shipped item, using the shipped one")
         quantityVerdicts[key] = value to verdict
         return verdict
     }
@@ -371,7 +387,7 @@ internal class OtaResources(
         otaQuantityText(id, quantity)?.toString() ?: base.getQuantityString(id, quantity).also { noteQuantityFallback(id) }
 
     override fun getQuantityString(id: Int, quantity: Int, vararg formatArgs: Any?): String {
-        val value = otaQuantityText(id, quantity)?.toString()
+        val value = otaQuantityText(id, quantity, formatted = true)?.toString()
             ?: return base.getQuantityString(id, quantity, *formatArgs).also { noteQuantityFallback(id) }
         return try {
             String.format(locale(), value, *formatArgs)

@@ -136,6 +136,37 @@ class OtaPluralsTest {
     }
 
     @Test
+    fun aPercentSignInAFormIsNotAPlaceholder() {
+        val shipped = mapOf("coupons" to mapOf("one" to "Half price", "other" to "50% off each"))
+        val (base, ota) = resources(
+            Locale.ENGLISH,
+            shipped,
+            mapOf("coupons_one" to "50 % de réduction", "coupons_other" to "50% Rabatt je Stück"),
+        )
+        val id = base.id("coupons")
+        assertEquals("50 % de réduction", ota.getQuantityString(id, 1))
+        assertEquals("50% Rabatt je Stück", ota.getQuantityString(id, 2))
+        assertEquals("50% Rabatt je Stück", ota.getQuantityText(id, 2).toString())
+        // With arguments the text goes through String.format, where "% d" is one.
+        assertEquals("Half price", ota.getQuantityString(id, 1, 1))
+    }
+
+    @Test
+    fun anUnescapedPercentInATemplateKeepsTheShippedItem() {
+        val shipped = mapOf("off" to mapOf("one" to "%d%% off", "other" to "%d%% off"))
+        val (base, ota) = resources(
+            Locale.ENGLISH,
+            shipped,
+            mapOf("off_one" to "%d% Rabatt", "off_other" to "%d %% Rabatt"),
+        )
+        val id = base.id("off")
+        assertEquals("1% off", String.format(ota.getQuantityString(id, 1), 1))
+        assertEquals("1% off", ota.getQuantityString(id, 1, 1))
+        assertEquals("5 % Rabatt", String.format(ota.getQuantityString(id, 5), 5))
+        assertEquals("5 % Rabatt", ota.getQuantityString(id, 5, 5))
+    }
+
+    @Test
     fun aMissingFormKeepsTheShippedItemForThatQuantity() {
         val shipped = mapOf(
             "files" to mapOf("one" to "%d файл", "few" to "%d файла", "many" to "%d файлов", "other" to "%d файла"),

@@ -66,6 +66,7 @@ class OtaInstrumentedTest {
         "lz_test_plain" to "OTA plain",
         "lz_test_count" to "%1\$s Stück",
         "lz_test_range" to "%2\$d bis %1\$d",
+        "lz_test_discount" to "50 % de réduction",
         "lz_test_bold" to "OTA <b>bold</b>",
         "lz_test_mixed" to "OTA <em>as text</em> & <b>bold</b>",
         // A plain key named like the base, as an iOS app's .strings keeps it.
@@ -141,6 +142,15 @@ class OtaInstrumentedTest {
         assertEquals("3 items", activity.getString(R.string.lz_test_count, 3))
         // Reordered positional arguments are fine.
         assertEquals("5 bis 1", activity.getString(R.string.lz_test_range, 1, 5))
+    }
+
+    @Test
+    fun textTheAppFormatsItselfIsCheckedToo() = withActivity { activity ->
+        assertEquals("3 items", String.format(activity.getString(R.string.lz_test_count), 3))
+        assertEquals("3 items", String.format(activity.getText(R.string.lz_test_count).toString(), 3))
+        assertEquals("5 bis 1", String.format(activity.getString(R.string.lz_test_range), 1, 5))
+        // A percent sign in ordinary text is not a placeholder.
+        assertEquals("50 % de réduction", activity.getString(R.string.lz_test_discount))
     }
 
     @Test

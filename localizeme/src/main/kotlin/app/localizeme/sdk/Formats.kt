@@ -14,6 +14,12 @@ internal object Formats {
      */
     private val SPECIFIER = Regex("%(\\d+\\$)?([-#+ 0,(<]*)\\d*(\\.\\d+)?([tT])?([a-zA-Z%])")
 
+    /** The conversions `java.util.Formatter` knows, next to the `t`/`T` dates. */
+    private const val CONVERSIONS = "bBhHsScCdoxXeEfgGaA%n"
+
+    /** A percent-encoded byte of a link, `%20` or `%C3`. */
+    private val URL_ESCAPE = Regex("%[1-9A-F][0-9A-F]")
+
     /**
      * The inline tags Android's resource compiler turns into styled spans in a
      * `<string>` (`android.content.res.StringBlock`). In a LocalizeMe value
@@ -111,17 +117,57 @@ internal object Formats {
      * [shipped]: the same set of (argument index, conversion) pairs, in any
      * order. `%%` and `%n` take no argument and are ignored; the conversion
      * character is compared case-insensitively, so `%S` and `%s` agree.
+     *
+     * For a text that is about to be formatted, where every `%` counts. See
+     * [compatibleUnformatted] for one handed to the app as it is.
      */
     fun compatible(shipped: String, ota: String): Boolean {
         if ('%' !in shipped && '%' !in ota) return true
-        return specifiers(shipped) == specifiers(ota)
+        return specifiers(SPECIFIER.findAll(shipped)) == specifiers(SPECIFIER.findAll(ota))
     }
 
-    private fun specifiers(text: String): List<String> {
+    /**
+     * Whether the app can use [ota] where it reads [shipped] without passing
+     * arguments, to show it or to format it itself.
+     *
+     * Nothing says which of the two it does, and `50% off` holds a `% o` that
+     * `java.util.Formatter` would take for a specifier. So only the
+     * [placeholders] have to agree, and a percent sign that is not part of one
+     * is text, unless [shipped] can be formatted and [ota] then could not
+     * (`%d% Rabatt` for `%d%% off`).
+     */
+    fun compatibleUnformatted(shipped: String, ota: String): Boolean {
+        if ('%' !in shipped && '%' !in ota) return true
+        if (specifiers(placeholders(shipped)) != specifiers(placeholders(ota))) return false
+        val template = '%' in shipped && !hasStrayPercent(shipped)
+        return !template || !hasStrayPercent(ota)
+    }
+
+    /**
+     * The specifiers in [text] that are meant as such. One with an explicit
+     * index always is. Otherwise a space after the sign (`50% off`,
+     * `50 % de`), a hyphen with no width after it (`20%-os`, which Java
+     * refuses to format), a letter Java has no conversion for (`100%ig`) and a
+     * link's `%20` make it text: the space flag and a width of ten or more are
+     * valid Java, but far rarer in an app's strings than those.
+     */
+    private fun placeholders(text: String): Sequence<MatchResult> = SPECIFIER.findAll(text).filter { match ->
+        val (index, flags, _, date, conversion) = match.destructured
+        val start = match.range.first
+        val hyphen = '-' in flags && text[start + 1 + flags.length] !in '0'..'9'
+        index.isNotEmpty() ||
+            (' ' !in flags && !hyphen && !URL_ESCAPE.matchesAt(text, start) && (date.isNotEmpty() || conversion in CONVERSIONS))
+    }
+
+    /** Whether [text] has a percent sign outside its [placeholders], `%%` and `%n`. */
+    private fun hasStrayPercent(text: String): Boolean =
+        text.count { it == '%' } > placeholders(text).sumOf { match -> match.value.count { it == '%' } }
+
+    private fun specifiers(matches: Sequence<MatchResult>): List<String> {
         val out = ArrayList<String>()
         var ordinal = 0
         var last = 0
-        for (match in SPECIFIER.findAll(text)) {
+        for (match in matches) {
             val conversion = match.groupValues[5]
             if (conversion == "%" || conversion == "n") continue
             val explicit = match.groupValues[1]

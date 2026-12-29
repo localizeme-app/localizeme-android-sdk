@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.2
+
+- Fixes a crash in apps that format a string themselves. `getString(id)` and
+  `getText(id)` returned a translation whose placeholders differ from the
+  shipped string's, so `String.format(getString(id), name)` could throw. They
+  now keep the shipped string, as `getString(id, args…)` and plurals do.
+- A plural form with a percent sign in ordinary text, like `50% off`, is no
+  longer refused when it is read without arguments.
+
 ## 1.2.1
 
 - A language that is in the release but not downloaded yet shows the app's own

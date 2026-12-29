@@ -1,13 +1,14 @@
 import com.vanniktech.maven.publish.AndroidSingleVariantLibrary
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SourcesJar
 
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
     id("com.vanniktech.maven.publish")
 }
 
 group = "app.localizeme"
-version = "1.2.1"
+version = "1.2.2"
 
 android {
     namespace = "app.localizeme.sdk"
@@ -15,6 +16,11 @@ android {
 
     defaultConfig {
         minSdk = 24
+        // Left alone, this is our own compileSdk, and an app compiling against
+        // anything older could not build with the SDK.
+        aarMetadata {
+            minCompileSdk = 1
+        }
         consumerProguardFiles("consumer-rules.pro")
         buildConfigField("String", "SDK_VERSION", "\"$version\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -32,9 +38,9 @@ android {
 }
 
 kotlin {
-    // Built with Kotlin 2.2, but apps still on Kotlin 2.0 must be able to read
-    // the classes: their compiler rejects metadata newer than 2.1, and the
-    // stdlib this depends on would pull them up to 2.2 as well.
+    // Built with a newer Kotlin, but apps still on Kotlin 2.0 must be able to
+    // read the classes: their compiler rejects metadata newer than 2.1, and
+    // the stdlib this depends on would pull them up as well.
     coreLibrariesVersion = "2.0.0"
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -48,20 +54,20 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.9.4")
     testImplementation("junit:junit:4.13.2")
     // android.jar stubs org.json for JVM tests; the real one makes them run.
-    testImplementation("org.json:json:20250107")
+    testImplementation("org.json:json:20260814")
     // Real framework Resources for OtaResources, with a shadow standing in for
     // vendor patches of it.
-    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
 
     // Instrumented tests: an AppCompat activity with an XML layout, run with
     // `./gradlew :localizeme:connectedDebugAndroidTest` on an emulator.
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.appcompat:appcompat:1.7.0")
+    androidTestImplementation("androidx.appcompat:appcompat:1.8.0")
 }
 
 mavenPublishing {
-    configure(AndroidSingleVariantLibrary(variant = "release", sourcesJar = true, publishJavadocJar = true))
+    configure(AndroidSingleVariantLibrary(JavadocJar.Javadoc(), SourcesJar.Sources(), variant = "release"))
     coordinates("app.localizeme", "sdk", version.toString())
 
     // Maven Central requires every artifact to be signed. A build without a

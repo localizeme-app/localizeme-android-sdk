@@ -99,6 +99,37 @@ class FormatsTest {
     @Test fun relativeIndexRefersToThePreviousArgument() =
         assertTrue(Formats.compatible("%s %<s", "%1\$s %1\$s"))
 
+    @Test fun unformattedTextIsComparedByItsPlaceholders() {
+        assertTrue(Formats.compatibleUnformatted("Hello", "Hallo"))
+        assertTrue(Formats.compatibleUnformatted("%1\$s has %2\$d items", "%2\$d Artikel bei %1\$s"))
+        assertTrue(Formats.compatibleUnformatted("%02d:%02d", "%02d.%02d"))
+        assertTrue(Formats.compatibleUnformatted("%tY", "%tY"))
+        assertFalse(Formats.compatibleUnformatted("Hi %1\$s", "Hallo %1\$d"))
+        assertFalse(Formats.compatibleUnformatted("Hi %s", "Hallo %s %s"))
+        assertFalse(Formats.compatibleUnformatted("Hello", "Hallo %s"))
+        // Not formattable as shipped, but its placeholder may be replaced by hand.
+        assertTrue(Formats.compatibleUnformatted("50% off for %1\$s", "50% Rabatt für %1\$s"))
+        assertFalse(Formats.compatibleUnformatted("50% off for %1\$s", "50% Rabatt für %1\$d"))
+    }
+
+    @Test fun aPercentSignInUnformattedTextIsText() {
+        assertTrue(Formats.compatibleUnformatted("50% off", "50 % de réduction"))
+        assertTrue(Formats.compatibleUnformatted("100% safe", "100%ig sicher"))
+        assertTrue(Formats.compatibleUnformatted("a%20b", "c%20d%C3%A8"))
+        // `%-o` aligns within a width, so without one it is a hyphen.
+        assertTrue(Formats.compatibleUnformatted("Discount", "20%-os kedvezmény"))
+        assertFalse(Formats.compatibleUnformatted("Total %-5d", "Summe %-5s"))
+        // About to be formatted, each of these would be read as a specifier.
+        assertFalse(Formats.compatible("50% off", "50 % de réduction"))
+    }
+
+    @Test fun aTemplateCannotLoseAnEscape() {
+        assertTrue(Formats.compatibleUnformatted("%d%% off", "%d %% Rabatt"))
+        assertFalse(Formats.compatibleUnformatted("%d%% off", "%d% Rabatt"))
+        assertFalse(Formats.compatibleUnformatted("%d%% off", "-%d%"))
+        assertFalse(Formats.compatibleUnformatted("100%% natural", "100% natürlich"))
+    }
+
     @Test fun theElevenStyleTagsMatchTheServer() =
         assertEquals(
             setOf("b", "i", "u", "font", "a", "big", "small", "sup", "sub", "strike", "tt"),

@@ -27,12 +27,12 @@ and the dependency:
 
 ```kotlin
 dependencies {
-    implementation("com.github.localizeme-app:localizeme-android-sdk:1.2.1")
+    implementation("com.github.localizeme-app:localizeme-android-sdk:1.2.2")
 }
 ```
 
 To build from source instead, run `./gradlew :localizeme:publishToMavenLocal`
-in this repository and depend on `app.localizeme:sdk:1.2.1` from
+in this repository and depend on `app.localizeme:sdk:1.2.2` from
 `mavenLocal()`.
 
 ## Use
@@ -96,6 +96,13 @@ Strings with placeholders are checked before use: an OTA value whose
 `%…` specifiers do not match the shipped string's (a `%d` turned into a
 `%s`, a missing argument) is logged and the shipped string is used, so a
 translation can never crash a `getString(id, args…)` call.
+
+The same check covers text read without arguments (`getString(id)`,
+`getText(id)`, inflated views), because an app may format it itself. There a
+percent sign in ordinary text, like `50% off` or `20%-os`, is not taken for a
+placeholder.
+One left unescaped where the shipped string has `%%` (`%d% Rabatt` for
+`%d%% off`) keeps the shipped string, since formatting it would fail.
 
 ### Plurals
 
